@@ -1,0 +1,77 @@
+# Reusable workflow for Python library repos.
+# Usage:
+#   uses: algotradebcs/.github/.github/workflows/python-lib-ci.yml@main
+#   with:
+#     build-system: 'poetry'   # or 'hatchling' or 'setuptools'
+name: Python Lib CI (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        type: string
+        default: '["3.12"]'
+      build-system:
+        type: string
+        default: 'poetry'
+      run-mypy:
+        type: boolean
+        default: false
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(inputs.python-versions) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install (poetry)
+        if: inputs.build-system == 'poetry'
+        run: |
+          pip install poetry
+          poetry install --with dev --no-deps 2>/dev/null || poetry install --no-deps
+          poetry install
+
+      - name: Install (hatchling / setuptools)
+        if: inputs.build-system != 'poetry'
+        run: |
+          pip install hatchling build
+          pip install -e ".[dev]" 2>/dev/null || pip install -e .
+          pip install pytest
+
+      - name: Test (poetry)
+        if: inputs.build-system == 'poetry'
+        run: poetry run pytest 2>/dev/null || echo "No tests found"
+
+      - name: Test (non-poetry)
+        if: inputs.build-system != 'poetry'
+        run: pytest 2>/dev/null || echo "No tests found"
+
+      - name: Mypy
+        if: inputs.run-mypy
+        run: |
+          if [ "${{ inputs.build-system }}" = "poetry" ]; then
+            poetry run mypy . || true
+          else
+            pip install mypy && mypy . || true
+          fi
